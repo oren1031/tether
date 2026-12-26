@@ -191,7 +191,26 @@ jobs:
 
       - name: Gather Qt beside it
         shell: cmd
-        run: windeployqt --release --qmldir src --no-translations --no-system-d3d-compiler --no-opengl-sw build\bin\tether.exe
+        run: windeployqt --release --qmldir src --no-translations --no-system-d3d-compiler --no-opengl-sw --no-compiler-runtime build\bin\tether.exe
+
+      # A new Windows has no Visual C++ runtime, and installing it for the whole
+      # computer needs an administrator: its DLLs go beside tether.exe instead.
+      # This machine has the runtime, so the self-test can't notice one missing;
+      # look at what every file asks for.
+      - name: Put the Visual C++ runtime beside it
+        shell: pwsh
+        run: |
+          $crt = Get-ChildItem "$env:VCToolsRedistDir\x64" -Directory -Filter 'Microsoft.VC*.CRT' | Select-Object -First 1
+          if (-not $crt) { Write-Output "::error::no Visual C++ runtime in '$env:VCToolsRedistDir'"; exit 1 }
+          Copy-Item "$($crt.FullName)\*.dll" build\bin
+          $files = Get-ChildItem build\bin -Recurse -Include *.dll,*.exe
+          $needs = $files | ForEach-Object { dumpbin /nologo /dependents $_.FullName } |
+            Where-Object { $_ -match '^\s+(\S+\.dll)\s*$' } | ForEach-Object { $Matches[1].ToLower() } | Sort-Object -Unique
+          $ours = @($needs | Where-Object { $_ -match '^(msvcp|vcruntime|concrt|vccorlib|vcomp|qt6)' })
+          if ($ours -notcontains 'vcruntime140.dll' -or $ours -notcontains 'qt6core.dll') { Write-Output '::error::could not read what the files need'; exit 1 }
+          $missing = @($ours | Where-Object { -not (Test-Path "build\bin\$_") })
+          if ($missing) { Write-Output "::error::missing beside tether.exe: $missing"; exit 1 }
+          Write-Output "All beside tether.exe: $ours"
 
       # tether.exe is a GUI program, so its report goes through a file.
       - name: Self-test

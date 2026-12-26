@@ -43,6 +43,11 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "{#Source}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+; Up to 0.5.5 Microsoft's runtime installer was copied here but never run; the
+; runtime's DLLs are beside tether.exe now.
+[InstallDelete]
+Type: files; Name: "{app}\vc_redist.x64.exe"
+
 [Icons]
 Name: "{autoprograms}\Tether"; Filename: "{app}\tether.exe"
 Name: "{autodesktop}\Tether"; Filename: "{app}\tether.exe"; Tasks: desktopicon

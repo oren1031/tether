@@ -4,6 +4,13 @@ What changed in each version. Newest first. The release workflow uses the
 section named for the version being released (for example `## 0.5.5`) as that
 release's notes.
 
+## 0.5.6
+
+- Windows: Tether starts on a new PC. It needs Microsoft's Visual C++ runtime,
+  which the installer copied but never installed, so Windows reported missing
+  DLLs (MSVCP140, VCRUNTIME140). The runtime now sits beside tether.exe, with
+  no administrator rights needed, and the release build stops if it is missing.
+
 ## 0.5.5
 
 Security, accessibility and quality fixes from the audit of 0.5.4, and Hebrew.
