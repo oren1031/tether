@@ -1693,6 +1693,7 @@ static void osc_selection(VTermState *state, VTermStringFragment frag)
   if(state->selection.callbacks->set) {
     size_t bufcur = 0;
     char *buffer = state->selection.buffer;
+    int finished = 0; /* the callback has been told this was the last part */
 
     uint32_t x = 0; /* Current decoding value */
     int n = 0;      /* Number of sextets consumed */
@@ -1761,6 +1762,7 @@ static void osc_selection(VTermState *state, VTermStringFragment frag)
               .initial = state->tmp.selection.state == SELECTION_SET_INITIAL,
               .final   = frag.final && !frag.len,
             }, state->selection.user);
+          finished = frag.final && !frag.len;
           state->tmp.selection.state = SELECTION_SET;
         }
 
@@ -1771,6 +1773,16 @@ static void osc_selection(VTermState *state, VTermStringFragment frag)
 
     if(n)
       state->tmp.selection.recvpartial = (n << 24) | x;
+
+    /* A last part that decoded to nothing (the second '=' of a pair, split
+     * from the first) still ends the selection. */
+    if(frag.final && !finished && state->tmp.selection.state != SELECTION_INVALID)
+      (*state->selection.callbacks->set)(state->tmp.selection.mask, (VTermStringFragment){
+          .str     = NULL,
+          .len     = 0,
+          .initial = state->tmp.selection.state != SELECTION_SET,
+          .final   = true,
+        }, state->selection.user);
   }
 }
 

@@ -9,6 +9,7 @@
 #include <QProcess>
 #include <QElapsedTimer>
 #include <QClipboard>
+#include <QQuickWindow>
 #include <QGuiApplication>
 #include <QInputMethodEvent>
 #include <QSignalSpy>
@@ -297,6 +298,73 @@ private slots:
         QVERIFY(done.wait(5000));
         QVERIFY2(view.screenText(10).contains("got:yes"), qPrintable(view.screenText(10)));
 #endif
+    }
+
+    // OSC 52: Claude Code and vim on a server copy by asking the terminal.
+    void programsCopyButNeverReadTheClipboard()
+    {
+        QClipboard *clipboard = QGuiApplication::clipboard();
+        QQuickWindow window;
+        window.resize(640, 300);
+        TerminalView view(window.contentItem());
+        view.setSize(QSizeF(640, 300));
+        window.show();
+        window.requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        view.forceActiveFocus();
+        auto copy = [](const QByteArray &text, const QByteArray &which = "c") {
+            return QByteArray("\x1b]52;" + which + ";" + text.toBase64() + "\x07");
+        };
+
+        clipboard->setText("before");
+        const QString text = QString::fromUtf8("one\n\ttwo é שלום");
+        view.feed(copy(text.toUtf8()));
+        QCOMPARE(clipboard->text(), text);
+        // The other ending, and no clipboard named.
+        view.feed("\x1b]52;;" + QByteArray("plain").toBase64() + "\x1b\\");
+        QCOMPARE(clipboard->text(), QString("plain"));
+
+        // The network may cut it anywhere: every length of padding, at every place.
+        for (const QByteArray &word : {QByteArray("a"), QByteArray("ab"), QByteArray("abc"), QByteArray("abcd")}) {
+            const QByteArray whole = copy(word);
+            for (int cut = 1; cut < whole.size(); ++cut) {
+                clipboard->setText("before");
+                view.feed(whole.left(cut));
+                view.feed(whole.mid(cut));
+                QVERIFY2(clipboard->text() == QString::fromUtf8(word), qPrintable(QString("%1 cut at %2").arg(QString(word)).arg(cut)));
+            }
+        }
+        const QByteArray large = QByteArray("0123456789abcde\n").repeated(6000);
+        const QByteArray sent = copy(large);
+        for (qsizetype at = 0; at < sent.size(); at += 4093)
+            view.feed(sent.mid(at, 4093));
+        QCOMPARE(clipboard->text(), QString(large));
+
+        // Control characters are dropped.
+        view.feed(copy("ls\x1b[201~\x07 x"));
+        QCOMPARE(clipboard->text(), QString("ls[201~ x"));
+
+        // Nothing, nonsense, or far too much leaves the clipboard alone.
+        clipboard->setText("mine");
+        view.feed("\x1b]52;c;\x07");
+        view.feed("\x1b]52;c;!!!!\x07");
+        view.feed(copy(QByteArray(1024 * 1024 + 1, 'x')));
+        QCOMPARE(clipboard->text(), QString("mine"));
+
+        // A program that asks what is on it gets no answer.
+        const QByteArray asked = view.repliesTo("\x1b]52;c;?\x07");
+        QVERIFY2(asked.isEmpty(), asked.toHex());
+        QVERIFY(!view.repliesTo("\x1b[c").isEmpty()); // the check itself works
+        QCOMPARE(clipboard->text(), QString("mine"));
+
+        // Nor may a terminal that isn't the one being used copy.
+        view.setFocus(false);
+        QVERIFY(!view.hasActiveFocus());
+        view.feed(copy("background"));
+        QCOMPARE(clipboard->text(), QString("mine"));
+        view.forceActiveFocus();
+        view.feed(copy("again"));
+        QCOMPARE(clipboard->text(), QString("again"));
     }
 
     void pastedTextIsCleanedAndSeveralLinesAreAskedAbout()

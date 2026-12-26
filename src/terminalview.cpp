@@ -15,6 +15,7 @@
 #include <QInputMethodEvent>
 #include <QKeyEvent>
 #include <QPainter>
+#include <QQuickWindow>
 #include <QStyleHints>
 
 #include <cmath>
@@ -51,6 +52,9 @@ struct TerminalCallbacks {
         return static_cast<TerminalView *>(user)->onPopLine(cols, cells);
     }
     static int clear(void *user) { return static_cast<TerminalView *>(user)->onClearScrollback(); }
+    static int setSelection(VTermSelectionMask mask, VTermStringFragment part, void *user) {
+        return static_cast<TerminalView *>(user)->onProgramCopy(mask, part);
+    }
     static void output(const char *bytes, size_t length, void *user) {
         auto *view = static_cast<TerminalView *>(user);
         if (view->m_capture)
@@ -65,6 +69,11 @@ static const VTermScreenCallbacks screenCallbacks = {
     TerminalCallbacks::settermprop, TerminalCallbacks::bell,    TerminalCallbacks::resize,
     TerminalCallbacks::pushline,   TerminalCallbacks::popline,  TerminalCallbacks::clear,
 };
+
+// OSC 52, how a program on another computer copies: Claude Code, vim, tmux.
+// There is deliberately no query callback: a program that asks what is on
+// the clipboard gets no answer.
+static const VTermSelectionCallbacks selectionCallbacks = {TerminalCallbacks::setSelection, nullptr};
 
 // The xterm colors, for when no theme sets them.
 static const char *const defaultPalette[16] = {
@@ -93,6 +102,7 @@ TerminalView::TerminalView(QQuickItem *parent) : QQuickPaintedItem(parent) {
     vterm_output_set_callback(m_vt, TerminalCallbacks::output, this);
     m_screen = vterm_obtain_screen(m_vt);
     vterm_screen_set_callbacks(m_screen, &screenCallbacks, this);
+    vterm_state_set_selection_callbacks(vterm_obtain_state(m_vt), &selectionCallbacks, this, m_copyBuffer, sizeof m_copyBuffer);
     vterm_screen_set_damage_merge(m_screen, VTERM_DAMAGE_SCROLL);
     vterm_screen_enable_altscreen(m_screen, 1);
     vterm_screen_enable_reflow(m_screen, true);
@@ -478,6 +488,14 @@ void TerminalView::feed(const QByteArray &data) {
     vterm_screen_flush_damage(m_screen);
 }
 
+QByteArray TerminalView::repliesTo(const QByteArray &data) {
+    QByteArray replies;
+    m_capture = &replies;
+    feed(data);
+    m_capture = nullptr;
+    return replies;
+}
+
 VTermModifier TerminalView::takeSticky() {
     int mod = VTERM_MOD_NONE;
     if (m_stickyCtrl)
@@ -510,6 +528,41 @@ void TerminalView::copyClipboard() {
     const QString text = selectedText();
     if (!text.isEmpty())
         QGuiApplication::clipboard()->setText(text);
+}
+
+// A program copies text, a part at a time. Only the terminal being used may:
+// one in the background can't change the clipboard behind the user's back.
+int TerminalView::onProgramCopy(int mask, const VTermStringFragment &part) {
+    if (part.initial) {
+        m_programCopy.clear();
+        m_programCopyTooLong = false;
+    }
+    if (m_programCopy.size() + qsizetype(part.len) > MaxProgramCopy)
+        m_programCopyTooLong = true;
+    if (m_programCopyTooLong)
+        m_programCopy.clear();
+    else if (part.len)
+        m_programCopy.append(part.str, qsizetype(part.len));
+    if (!part.final)
+        return 1;
+
+    QString text = QString::fromUtf8(m_programCopy);
+    m_programCopy.clear();
+    // Line breaks and tabs stay; escape and the other control characters go,
+    // so pasting it into another terminal can't send that one commands.
+    text.removeIf([](QChar c) {
+        const ushort u = c.unicode();
+        return (u < 0x20 && u != '\t' && u != '\n' && u != '\r') || (u >= 0x7f && u <= 0x9f);
+    });
+    // Empty: a program may not clear what is on the clipboard.
+    if (text.isEmpty() || !hasActiveFocus() || !window() || !window()->isActive())
+        return 1;
+    QClipboard *clipboard = QGuiApplication::clipboard();
+    if (mask & ~VTERM_SELECTION_PRIMARY)
+        clipboard->setText(text);
+    if (mask & VTERM_SELECTION_PRIMARY && clipboard->supportsSelection())
+        clipboard->setText(text, QClipboard::Selection);
+    return 1;
 }
 
 QString TerminalView::cleanPaste(const QString &text) {

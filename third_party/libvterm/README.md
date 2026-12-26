@@ -7,3 +7,6 @@ Local changes (a fuzz test found the first; `terminalSurvivesRandomOutput`):
 - `src/parser.c`: more than 16 `;`-separated arguments in one CSI sequence
   wrote past the end of the `args` array; the argument index now stops at the
   last slot.
+- `src/state.c` `osc_selection()` (OSC 52): when the last part of a copy held
+  only padding, because a read ended between its two `=`, the callback was
+  never told the copy had ended and the text was lost. It is told now.

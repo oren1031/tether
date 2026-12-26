@@ -4,6 +4,13 @@ What changed in each version. Newest first. The release workflow uses the
 section named for the version being released (for example `## 0.5.5`) as that
 release's notes.
 
+## 0.5.7
+
+- Copying inside programs on a server works: text selected in Claude Code, vim
+  or tmux now reaches your clipboard. They copy by asking the terminal (OSC
+  52), and Tether ignored it. Only the terminal you are using can do this, and
+  no program can read what is on your clipboard.
+
 ## 0.5.6
 
 - Windows: Tether starts on a new PC. It needs Microsoft's Visual C++ runtime,

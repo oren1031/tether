@@ -116,6 +116,8 @@ public:
 
     // Feeds output straight in, for tests.
     void feed(const QByteArray &data);
+    // The same, and what the terminal would have answered the program.
+    QByteArray repliesTo(const QByteArray &data);
     QString lineText(int absoluteLine) const;
 
     void paint(QPainter *painter) override;
@@ -180,6 +182,7 @@ private:
     int onPushLine(int cols, const VTermScreenCell *cells);
     int onPopLine(int cols, VTermScreenCell *cells);
     int onClearScrollback();
+    int onProgramCopy(int mask, const VTermStringFragment &part);
 
     VTerm *m_vt = nullptr;
     VTermScreen *m_screen = nullptr;
@@ -224,6 +227,12 @@ private:
     bool m_reverse = false;
     QString m_title;
     QByteArray m_titleBuffer;
+
+    // What a program is copying (OSC 52), until its last part arrives.
+    static constexpr qsizetype MaxProgramCopy = 1024 * 1024;
+    QByteArray m_programCopy;
+    bool m_programCopyTooLong = false;
+    char m_copyBuffer[4096]; // libvterm decodes into it
 
     // Selection, in absolute lines (scrollback first, then the screen).
     QPoint m_selectionStart{-1, -1};
