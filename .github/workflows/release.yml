@@ -132,10 +132,11 @@ jobs:
           TETHER_REPO: ${{ github.repository }}
         run: bin/build
 
-      # linuxdeploy and its Qt plugin only publish a rolling "continuous" build
-      # for these versions, so they are pinned by checksum: if upstream
-      # replaces one, this step stops instead of packaging with an unknown
-      # tool. To update: download both, test an AppImage, put the new sums here.
+      # Both tools are pinned by checksum: if upstream replaces one, this step
+      # stops instead of packaging with an unknown tool. linuxdeploy comes from
+      # a dated release, which stays put; the Qt plugin is still the rolling
+      # "continuous" build. To update: download both, test an AppImage, put the
+      # new sums here.
       - name: Package the AppImage
         run: |
           base=https://github.com/linuxdeploy
@@ -143,8 +144,8 @@ jobs:
             wget -q -O "$2" "$1"
             echo "$3  $2" | sha256sum -c - || { echo "::error::$2 isn't the build pinned in release.yml (upstream replaced it?)"; exit 1; }
           }
-          fetch "$base/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage" \
-            linuxdeploy-x86_64.AppImage df908b19f1ed1cdafa79508d415aa12d6c56ce4d56d4149aa8c09286718706e5
+          fetch "$base/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage" \
+            linuxdeploy-x86_64.AppImage c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d
           fetch "$base/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage" \
             linuxdeploy-plugin-qt-x86_64.AppImage cfc1055b2b9dbc08412b579f20990b7b41a17b61beaa5847dc9477c96c9e9617
           chmod +x linuxdeploy*.AppImage
